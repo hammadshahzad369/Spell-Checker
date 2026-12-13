@@ -1,10 +1,6 @@
 # Mini Spell-Checker & Text Statistics
 
-**PSPF Semester Project 18** · Problem Solving & Programming Fundamentals · C++ (procedural)
-
 A console tool that loads a dictionary, checks a plain-text document against it, flags unknown words, suggests close corrections, and reports text statistics (word count, sentence count, word frequencies).
-
-> **Status:** Week 1 (Domain Study) done · Week 2 (Solution Design) in progress · Week 3 (Final Project) not started
 
 ---
 
@@ -85,10 +81,8 @@ On Windows, run `spellcheck.exe` instead of `./spellcheck`.
 
 ## Team
 
-| Member | Role |
-|---|---|
-| Hasan Abdullah | _to be filled in_ |
-| Hammad Shahzad | _to be filled in_ |
+- Hasan Abdullah
+- Hammad Shahzad
 
 ## AI use
 
