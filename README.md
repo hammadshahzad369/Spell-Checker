@@ -46,6 +46,8 @@ Report saved to report.html
 | Numbers | Numeric tokens (`42`, `3.14`, `1,000`) are not spell-checked. |
 | Sentences | `.` `!` `?` end a sentence (a run like `...` counts once). A full stop only counts if the next word starts with a capital or a digit, or the line ends, so `e.g.` is not a sentence end. Known limit: `Mr. Smith` counts as two. |
 | Corrections | Suggest only; never auto-replace. |
+| Names | A capitalised word inside a sentence that is not in the dictionary (`my name is Ahmed`) is a name: not underlined, counted as "Names skipped". A name seen once is also skipped at the start of a later sentence. Titles (`Mr.`, `Dr.`) do not end a sentence. Limit: a new name as the very first word of a sentence is still checked. |
+| No close match | A word not in the dictionary with no word one edit away is not underlined (it is likely a name or a rare word); it is counted as "No close match". Only words with suggestions are underlined and counted as unknown. |
 
 **Assumptions:** the document is mainly English; the dictionary has common English words; input is plain text; all-caps words stay in the statistics.
 
@@ -122,6 +124,7 @@ The structures (`dict[]`, `WordFreq freq[]`, `Stats`) and the A3 functions are u
 | Function | Why it was added |
 |---|---|
 | `tryCandidate` | The four suggestion loops (swap, delete, insert, replace) all do the same check: is it a real word, is there room, is it new. One helper avoids writing that four times. |
+| `endsSentence`, `isKnownName`, `Stats.namesSkipped`, `Stats.noMatch` | Users saw red underlines on names and on words with no suggestion. `processText` now tracks whether a word starts a sentence, and `checkWord` skips names and reports no-match words without underlining them. |
 | `struct Candidate`, ranking in `findSuggestions` | With 44,200 words, the first 5 words found were often poor (`teh` gave `eh` first, `leter` never reached `letter`). Now up to 40 one-edit words are collected and scored: 3 for a swap or a double-letter slip, 1 for other edits, +1 if the first letter matches. An insertion sort puts the best 5 first. The order of the loops changed to swap, delete, insert, replace. |
 | `checkWord` | Keeps `processText` short: `processText` splits lines into tokens, `checkWord` handles one token. It also returns the token as HTML for the report. |
 | `isUpperLetter`, `isLowerLetter`, `isDigitChar`, `isLetterOrDigit`, `isSpaceChar` | Replace `<cctype>`, which is not on the allowed list. |
