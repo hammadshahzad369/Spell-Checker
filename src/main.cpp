@@ -40,19 +40,29 @@ string cleanWord(string token) {
     return token.substr(start, end - start + 1);
 }
 
-// True if the word is only digits
+// True if the word is a number: digits, with . or , only between
+// digits (so 3.14 and 1,000 are numbers, but 1..2 is not)
 bool isNumber(string word) {
-    if (word.length() == 0) return false;
-    for (int i = 0; i < (int)word.length(); i++)
-        if (!isdigit((unsigned char)word[i])) return false;
+    int len = word.length();
+    if (len == 0) return false;
+    for (int i = 0; i < len; i++) {
+        if (isdigit((unsigned char)word[i])) continue;
+        bool between = (word[i] == '.' || word[i] == ',')
+                       && i > 0 && i < len - 1
+                       && isdigit((unsigned char)word[i - 1])
+                       && isdigit((unsigned char)word[i + 1]);
+        if (!between) return false;
+    }
     return true;
 }
 
-// Twist T2: 2 or more letters, all capitals
+// Twist T2: 2 or more letters, all capitals.
+// We stop at an apostrophe, so NASA's still counts as all caps.
 bool isAllCaps(string word) {
     int letters = 0;
     for (int i = 0; i < (int)word.length(); i++) {
         unsigned char c = word[i];
+        if (c == '\'') break;
         if (islower(c)) return false;
         if (isupper(c)) letters++;
     }
@@ -87,7 +97,11 @@ bool loadDictionary(string fileName, string dict[], int &size) {
     while (size < MAX_WORDS && getline(file, line)) {
         string word = toLower(cleanWord(line));
         if (word == "") continue;
-        if (size > 0 && word <= dict[size - 1]) {
+        if (size > 0 && word == dict[size - 1]) {
+            cout << "Error: dictionary has the word twice: " << word << endl;
+            return false;
+        }
+        if (size > 0 && word < dict[size - 1]) {
             cout << "Error: dictionary is not in A-Z order at: " << word << endl;
             return false;
         }
@@ -165,16 +179,32 @@ void addToFrequency(WordFreq freq[], int &freqSize, string word) {
     }
 }
 
-// Count . ! ? that end a sentence ("..." counts once)
+// Count . ! ? that end a sentence ("..." counts once).
+// A full stop only ends a sentence if the next word starts with a
+// capital letter or a digit, or the line ends. So "e.g. this" is one
+// sentence. "Mr. Smith" still counts as two: we accept that limit.
 int countSentences(string line) {
     int total = 0;
     int len = line.length();
     for (int i = 0; i < len; i++) {
-        if (line[i] == '.' || line[i] == '!' || line[i] == '?') {
-            if (i + 1 == len || isspace((unsigned char)line[i + 1])
-                || line[i + 1] == '"' || line[i + 1] == ')')
-                total++;
+        char c = line[i];
+        if (c != '.' && c != '!' && c != '?') continue;
+        // the mark must be the last one in a run, like "?!" or "..."
+        if (i + 1 < len && !isspace((unsigned char)line[i + 1])
+            && line[i + 1] != '"' && line[i + 1] != ')')
+            continue;
+        if (c != '.') {
+            total++;
+            continue;
         }
+        // skip closing quotes, brackets and spaces to find the next word
+        int j = i + 1;
+        while (j < len && (isspace((unsigned char)line[j])
+                           || line[j] == '"' || line[j] == ')'))
+            j++;
+        if (j == len || isupper((unsigned char)line[j])
+            || isdigit((unsigned char)line[j]))
+            total++;
     }
     return total;
 }
