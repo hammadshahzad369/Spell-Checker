@@ -3,7 +3,6 @@
 #include <iostream>
 #include <fstream>
 #include <string>
-#include <cctype>
 using namespace std;
 
 const int MAX_WORDS = 50000;   // dictionary size limit
@@ -22,10 +21,23 @@ struct Stats {
     int capsSkipped;
 };
 
+// Our own character checks. <cctype> is not on the course's
+// allowed list, and these are simple enough to write by hand.
+bool isUpperLetter(char c) { return c >= 'A' && c <= 'Z'; }
+bool isLowerLetter(char c) { return c >= 'a' && c <= 'z'; }
+bool isDigitChar(char c)   { return c >= '0' && c <= '9'; }
+bool isLetterOrDigit(char c) {
+    return isUpperLetter(c) || isLowerLetter(c) || isDigitChar(c);
+}
+bool isSpaceChar(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
 // Make every letter lowercase
 string toLower(string word) {
     for (int i = 0; i < (int)word.length(); i++)
-        word[i] = tolower((unsigned char)word[i]);
+        if (isUpperLetter(word[i]))
+            word[i] = word[i] - 'A' + 'a';
     return word;
 }
 
@@ -33,9 +45,9 @@ string toLower(string word) {
 string cleanWord(string token) {
     int start = 0;
     int end = (int)token.length() - 1;
-    while (start <= end && !isalnum((unsigned char)token[start]))
+    while (start <= end && !isLetterOrDigit(token[start]))
         start++;
-    while (end >= start && !isalnum((unsigned char)token[end]))
+    while (end >= start && !isLetterOrDigit(token[end]))
         end--;
     return token.substr(start, end - start + 1);
 }
@@ -46,11 +58,11 @@ bool isNumber(string word) {
     int len = word.length();
     if (len == 0) return false;
     for (int i = 0; i < len; i++) {
-        if (isdigit((unsigned char)word[i])) continue;
+        if (isDigitChar(word[i])) continue;
         bool between = (word[i] == '.' || word[i] == ',')
                        && i > 0 && i < len - 1
-                       && isdigit((unsigned char)word[i - 1])
-                       && isdigit((unsigned char)word[i + 1]);
+                       && isDigitChar(word[i - 1])
+                       && isDigitChar(word[i + 1]);
         if (!between) return false;
     }
     return true;
@@ -61,10 +73,10 @@ bool isNumber(string word) {
 bool isAllCaps(string word) {
     int letters = 0;
     for (int i = 0; i < (int)word.length(); i++) {
-        unsigned char c = word[i];
+        char c = word[i];
         if (c == '\'') break;
-        if (islower(c)) return false;
-        if (isupper(c)) letters++;
+        if (isLowerLetter(c)) return false;
+        if (isUpperLetter(c)) letters++;
     }
     return letters >= 2;
 }
@@ -190,7 +202,7 @@ int countSentences(string line) {
         char c = line[i];
         if (c != '.' && c != '!' && c != '?') continue;
         // the mark must be the last one in a run, like "?!" or "..."
-        if (i + 1 < len && !isspace((unsigned char)line[i + 1])
+        if (i + 1 < len && !isSpaceChar(line[i + 1])
             && line[i + 1] != '"' && line[i + 1] != ')')
             continue;
         if (c != '.') {
@@ -199,11 +211,11 @@ int countSentences(string line) {
         }
         // skip closing quotes, brackets and spaces to find the next word
         int j = i + 1;
-        while (j < len && (isspace((unsigned char)line[j])
+        while (j < len && (isSpaceChar(line[j])
                            || line[j] == '"' || line[j] == ')'))
             j++;
-        if (j == len || isupper((unsigned char)line[j])
-            || isdigit((unsigned char)line[j]))
+        if (j == len || isUpperLetter(line[j])
+            || isDigitChar(line[j]))
             total++;
     }
     return total;
@@ -253,7 +265,7 @@ bool processText(string fileName, const string dict[], int dictSize,
         string token = "";
         for (int i = 0; i <= (int)line.length(); i++) {
             // a space, a hyphen or the end of the line ends a word
-            if (i == (int)line.length() || isspace((unsigned char)line[i])
+            if (i == (int)line.length() || isSpaceChar(line[i])
                 || line[i] == '-') {
                 checkWord(token, dict, dictSize, freq, freqSize, stats);
                 token = "";
