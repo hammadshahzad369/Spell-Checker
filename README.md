@@ -28,13 +28,14 @@ Report saved to report.html
 - Load a dictionary file and a text document
 - Split text into words, handling punctuation, apostrophes, hyphens and numbers
 - Look up each word in a **sorted dictionary using binary search**
-- Flag unknown words and suggest matches that are **one edit away** (insert, delete, replace, swap)
+- Flag unknown words and suggest up to 5 matches that are **one edit away** (swap, delete, insert, replace), likeliest first
+- **Standard American English dictionary**: 44,200 common words from SCOWL (see `data/dictionary.txt` below)
 - Report word count, sentence count, unknown-word count and a word frequency table
 - **Assigned twist (T2): ignore all-caps words** such as `NASA`, `CPU`, `HTML`. They are not spell-checked but still count in the statistics.
 - Handle bad input safely: empty or missing files, unsorted or duplicate dictionary words, words with no close match
 - Save `report.html`: the document with unknown words underlined (hover for suggestions), plus the statistics and frequency table
 - Console menu with input validation (or run directly with two file names)
-- **Browser version**: the same C++ code compiled to WebAssembly, with file pickers for the dictionary and the document (see below)
+- **Browser version**: the same C++ code compiled to WebAssembly, with a typing box and file pickers (see below)
 
 ## Domain rules (from the Week 1 study)
 
@@ -67,13 +68,16 @@ Spell-Checker/
 ├── README.md
 ├── docs/            AI use log (design notes, flowcharts, test plan)
 ├── data/
-│   ├── dictionary.txt   one lowercase word per line
+│   ├── dictionary.txt   American English, one lowercase word per line
+│   ├── SCOWL-COPYRIGHT.txt  licence of the word list
 │   └── sample.txt       example document to check
 ├── src/
 │   └── main.cpp
 ├── web/
-│   ├── index.html       browser page: file pickers, output and report
+│   ├── index.html       browser page: typing box, file pickers, output and report
 │   └── spellcheck.js    src/main.cpp compiled to WebAssembly (generated)
+├── tools/
+│   └── make-dictionary.sh  rebuilds data/dictionary.txt from SCOWL
 └── build-web.sh     rebuilds web/spellcheck.js from src/main.cpp
 ```
 
@@ -90,12 +94,25 @@ On Windows, run `spellcheck.exe` instead of `./spellcheck`. Each check writes `r
 ## Run in the browser
 
 1. Open `web/index.html` in Chrome, Edge or Firefox (double-click it; no server or install needed).
-2. Pick a **dictionary file** (for example `data/dictionary.txt`) and a **document to check** (for example `data/sample.txt`) from your own folders.
-3. Click **Check document**. The page shows what the C++ program prints and the `report.html` it writes, with unknown words underlined (hover for suggestions). **Download report.html** saves the report.
+2. **Type or paste text** in the box. The page checks it a moment after you stop typing (or click **Check typed text**) and shows what the C++ program prints, the statistics and the `report.html` it writes, with unknown words underlined (hover for suggestions).
+3. Or pick a **document to check** (for example `data/sample.txt`) and click **Check document**.
+4. The built-in American English dictionary is used by default; choose **My own file** to use another dictionary. **Download report.html** saves the report.
 
-**How it works.** `src/main.cpp` is compiled, unchanged, to WebAssembly with [Emscripten](https://emscripten.org). The page copies the two chosen files into the program's in-memory folder and calls `main` exactly like `spellcheck <dictionary> <document>` on the command line. All loading, checking, suggestions and statistics run in the C++ code; the JavaScript in `index.html` only picks files and shows the results. Nothing is uploaded: the files stay on your computer.
+**How it works.** `src/main.cpp` is compiled, unchanged, to WebAssembly with [Emscripten](https://emscripten.org). `data/dictionary.txt` is packed into `spellcheck.js` as `/dictionary.txt`. Typed text is saved as `typed-text.txt` (or a chosen file is copied) into the program's in-memory folder, and the page calls `main` exactly like `spellcheck <dictionary> <document>` on the command line. All loading, checking, suggestions and statistics run in the C++ code; the JavaScript in `index.html` only collects the text and shows the results. Nothing is uploaded: everything stays on your computer.
 
-**Rebuilding after a change to `src/main.cpp`.** Install Emscripten, then run `./build-web.sh` and commit the new `web/spellcheck.js`. The flags are explained in the script.
+**Rebuilding after a change to `src/main.cpp` or `data/dictionary.txt`.** Install Emscripten, then run `./build-web.sh` and commit the new `web/spellcheck.js`. The flags are explained in the script.
+
+## The dictionary
+
+`data/dictionary.txt` holds **44,200 American English words** taken from [SCOWL](http://wordlist.aspell.net/) (Spell Checker Oriented Word Lists, release 2020.12.07), the word lists behind the `en_US` dictionaries of Hunspell and Aspell. `tools/make-dictionary.sh` builds it so it follows our file rules:
+
+- `english-*` and `american-*` lists at size 40 and below (common words, including plurals and verb forms); size 50 would pass our 50,000-word limit (`MAX_WORDS`)
+- one word per line, lowercase, letters and an inner apostrophe only
+- contractions kept (`don't`, `it's`), possessives left out (`apple's`), single letters dropped except `a` and `i`
+- sorted in byte order (`LC_ALL=C`), which is how C++ compares strings, so `binarySearch` works and `loadDictionary`'s order check passes; no duplicates
+- every word of our earlier 47-word dictionary is kept
+
+Limits: rarer words (size 50 and up), most names and all possessives are not in the list, so they show as unknown. The SCOWL licence is in `data/SCOWL-COPYRIGHT.txt`.
 
 ## Changes from the A3 design
 
@@ -103,7 +120,8 @@ The structures (`dict[]`, `WordFreq freq[]`, `Stats`) and the A3 functions are u
 
 | Function | Why it was added |
 |---|---|
-| `tryCandidate` | The four suggestion loops (delete, swap, replace, insert) all do the same check: is it a real word, is there room, is it new. One helper avoids writing that four times. |
+| `tryCandidate` | The four suggestion loops (swap, delete, insert, replace) all do the same check: is it a real word, is there room, is it new. One helper avoids writing that four times. |
+| `struct Candidate`, ranking in `findSuggestions` | With 44,200 words, the first 5 words found were often poor (`teh` gave `eh` first, `leter` never reached `letter`). Now up to 40 one-edit words are collected and scored: 3 for a swap or a double-letter slip, 1 for other edits, +1 if the first letter matches. An insertion sort puts the best 5 first. The order of the loops changed to swap, delete, insert, replace. |
 | `checkWord` | Keeps `processText` short: `processText` splits lines into tokens, `checkWord` handles one token. It also returns the token as HTML for the report. |
 | `isUpperLetter`, `isLowerLetter`, `isDigitChar`, `isLetterOrDigit`, `isSpaceChar` | Replace `<cctype>`, which is not on the allowed list. |
 | `htmlEscape`, `writeHtmlStart`, `writeHtmlEnd` | Write `report.html` (interface Tier 2: the C++ program exports an HTML report). |
