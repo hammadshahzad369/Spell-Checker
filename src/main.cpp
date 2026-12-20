@@ -1,5 +1,5 @@
 // Mini Spell-Checker and Text Statistics
-// Run:  spellcheck dictionary.txt sample.txt
+// Run:  spellcheck data/dictionary.txt data/sample.txt
 #include <iostream>
 #include <fstream>
 #include <string>
