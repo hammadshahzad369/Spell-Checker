@@ -34,6 +34,7 @@ Report saved to report.html
 - Handle bad input safely: empty or missing files, unsorted or duplicate dictionary words, words with no close match
 - Save `report.html`: the document with unknown words underlined (hover for suggestions), plus the statistics and frequency table
 - Console menu with input validation (or run directly with two file names)
+- **Browser version**: the same C++ code compiled to WebAssembly, with file pickers for the dictionary and the document (see below)
 
 ## Domain rules (from the Week 1 study)
 
@@ -68,8 +69,12 @@ Spell-Checker/
 ├── data/
 │   ├── dictionary.txt   one lowercase word per line
 │   └── sample.txt       example document to check
-└── src/
-    └── main.cpp
+├── src/
+│   └── main.cpp
+├── web/
+│   ├── index.html       browser page: file pickers, output and report
+│   └── spellcheck.js    src/main.cpp compiled to WebAssembly (generated)
+└── build-web.sh     rebuilds web/spellcheck.js from src/main.cpp
 ```
 
 ## Build and run
@@ -82,6 +87,16 @@ g++ -std=c++17 -Wall -o spellcheck src/main.cpp
 
 On Windows, run `spellcheck.exe` instead of `./spellcheck`. Each check writes `report.html` in the current folder; open it in a browser.
 
+## Run in the browser
+
+1. Open `web/index.html` in Chrome, Edge or Firefox (double-click it; no server or install needed).
+2. Pick a **dictionary file** (for example `data/dictionary.txt`) and a **document to check** (for example `data/sample.txt`) from your own folders.
+3. Click **Check document**. The page shows what the C++ program prints and the `report.html` it writes, with unknown words underlined (hover for suggestions). **Download report.html** saves the report.
+
+**How it works.** `src/main.cpp` is compiled, unchanged, to WebAssembly with [Emscripten](https://emscripten.org). The page copies the two chosen files into the program's in-memory folder and calls `main` exactly like `spellcheck <dictionary> <document>` on the command line. All loading, checking, suggestions and statistics run in the C++ code; the JavaScript in `index.html` only picks files and shows the results. Nothing is uploaded: the files stay on your computer.
+
+**Rebuilding after a change to `src/main.cpp`.** Install Emscripten, then run `./build-web.sh` and commit the new `web/spellcheck.js`. The flags are explained in the script.
+
 ## Changes from the A3 design
 
 The structures (`dict[]`, `WordFreq freq[]`, `Stats`) and the A3 functions are unchanged. Functions added since A3, and why:
@@ -93,6 +108,8 @@ The structures (`dict[]`, `WordFreq freq[]`, `Stats`) and the A3 functions are u
 | `isUpperLetter`, `isLowerLetter`, `isDigitChar`, `isLetterOrDigit`, `isSpaceChar` | Replace `<cctype>`, which is not on the allowed list. |
 | `htmlEscape`, `writeHtmlStart`, `writeHtmlEnd` | Write `report.html` (interface Tier 2: the C++ program exports an HTML report). |
 | `checkDocument`, `readChoice` | Console menu: run one check, and read a valid menu choice. |
+
+**Browser version.** No C++ code was changed for it, so the A3 structures, functions and rules all still apply. It adds `web/index.html` (the page), `web/spellcheck.js` (the compiled program) and `build-web.sh`. The page reuses quick mode (`main` with two file names), so the console menu is simply not used in the browser.
 
 ## Team
 
