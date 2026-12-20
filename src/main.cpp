@@ -357,36 +357,70 @@ void writeHtmlEnd(ofstream &html, Stats stats,
 static string dict[MAX_WORDS];
 static WordFreq freq[MAX_FREQ];
 
-int main(int argc, char *argv[]) {
-    string dictName, textName;
-    if (argc >= 3) {
-        dictName = argv[1];
-        textName = argv[2];
-    } else {
-        cout << "Dictionary file: ";
-        cin >> dictName;
-        cout << "Document file: ";
-        cin >> textName;
-    }
-
-    int dictSize = 0;
+// Check one document: print results and save report.html
+bool checkDocument(string textName, int dictSize) {
     int freqSize = 0;
     Stats stats = {0, 0, 0, 0};
-
-    if (!loadDictionary(dictName, dict, dictSize))
-        return 1;
 
     ofstream html("report.html");
     if (!html) {
         cout << "Error: cannot create report.html" << endl;
-        return 1;
+        return false;
     }
     writeHtmlStart(html, textName);
     if (!processText(textName, dict, dictSize, freq, freqSize, stats, html))
-        return 1;
+        return false;
     printReport(stats, freq, freqSize);
     writeHtmlEnd(html, stats, freq, freqSize);
     html.close();
     cout << "\nReport saved to report.html" << endl;
+    return true;
+}
+
+// Ask until the user types 1, 2 or 3
+int readChoice() {
+    string input;
+    while (true) {
+        cout << "\n1. Load dictionary\n2. Check a document\n3. Exit\n"
+             << "Choice: ";
+        if (!getline(cin, input)) return 3;     // input closed: exit
+        if (input == "1" || input == "2" || input == "3")
+            return input[0] - '0';
+        cout << "Please type 1, 2 or 3." << endl;
+    }
+}
+
+int main(int argc, char *argv[]) {
+    int dictSize = 0;
+
+    // Quick mode: spellcheck dictionary.txt document.txt
+    if (argc >= 3) {
+        if (!loadDictionary(argv[1], dict, dictSize))
+            return 1;
+        if (!checkDocument(argv[2], dictSize))
+            return 1;
+        return 0;
+    }
+
+    // Menu mode
+    int choice = readChoice();
+    while (choice != 3) {
+        string name;
+        if (choice == 1) {
+            cout << "Dictionary file: ";
+            getline(cin, name);
+            if (loadDictionary(name, dict, dictSize))
+                cout << "Loaded " << dictSize << " words." << endl;
+            else
+                dictSize = 0;
+        } else if (dictSize == 0) {
+            cout << "Load a dictionary first (option 1)." << endl;
+        } else {
+            cout << "Document file: ";
+            getline(cin, name);
+            checkDocument(name, dictSize);
+        }
+        choice = readChoice();
+    }
     return 0;
 }
