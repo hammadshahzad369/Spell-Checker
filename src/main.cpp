@@ -221,39 +221,66 @@ int countSentences(string line) {
     return total;
 }
 
-// Clean one word, then check it
-void checkWord(string token, const string dict[], int dictSize,
-               WordFreq freq[], int &freqSize, Stats &stats) {
+// Make text safe to put inside an HTML page
+string htmlEscape(string text) {
+    string out = "";
+    for (int i = 0; i < (int)text.length(); i++) {
+        if (text[i] == '&')      out += "&amp;";
+        else if (text[i] == '<') out += "&lt;";
+        else if (text[i] == '>') out += "&gt;";
+        else if (text[i] == '"') out += "&quot;";
+        else                     out += text[i];
+    }
+    return out;
+}
+
+// Clean one word, then check it.
+// Returns the token as HTML: an unknown word is underlined and its
+// suggestions are shown when the mouse is over it.
+string checkWord(string token, const string dict[], int dictSize,
+                 WordFreq freq[], int &freqSize, Stats &stats) {
     string word = cleanWord(token);
-    if (word == "") return;
+    if (word == "") return htmlEscape(token);
 
     stats.words++;
     string lower = toLower(word);
     addToFrequency(freq, freqSize, lower);
 
-    if (isNumber(word)) return;          // counted, not checked
-    if (isAllCaps(word)) {               // twist T2
+    if (isNumber(word)) return htmlEscape(token);   // counted, not checked
+    if (isAllCaps(word)) {                          // twist T2
         stats.capsSkipped++;
         cout << word << " skipped (caps)" << endl;
-        return;
+        return htmlEscape(token);
     }
-    if (binarySearch(dict, dictSize, lower) != -1) return;   // correct
+    if (binarySearch(dict, dictSize, lower) != -1)  // correct
+        return htmlEscape(token);
 
     stats.unknown++;
     string sugg[MAX_SUGG];
     int count = findSuggestions(lower, dict, dictSize, sugg);
-    cout << word << " -> ";
-    if (count == 0) cout << "no suggestion found";
+    string message = "";
+    if (count == 0) message = "no suggestion found";
     for (int i = 0; i < count; i++) {
-        if (i > 0) cout << ", ";
-        cout << sugg[i];
+        if (i > 0) message += ", ";
+        message += sugg[i];
     }
-    cout << endl;
+    cout << word << " -> " << message << endl;
+
+    // the word starts at the first letter or digit of the token,
+    // so find() gives us the punctuation before and after it
+    int start = token.find(word);
+    string before = token.substr(0, start);
+    string after = token.substr(start + word.length());
+    return htmlEscape(before) + "<span class=\"wrong\" title=\""
+           + htmlEscape(message) + "\">" + htmlEscape(word) + "</span>"
+           + htmlEscape(after);
 }
 
-// Read the document line by line and split it into words
+// Read the document line by line and split it into words.
+// Each line is also written to the HTML report.
 bool processText(string fileName, const string dict[], int dictSize,
-                 WordFreq freq[], int &freqSize, Stats &stats) {
+                 WordFreq freq[], int &freqSize, Stats &stats,
+                 ofstream &html) {
     ifstream file(fileName.c_str());
     if (!file) {
         cout << "Error: cannot open " << fileName << endl;
@@ -267,12 +294,16 @@ bool processText(string fileName, const string dict[], int dictSize,
             // a space, a hyphen or the end of the line ends a word
             if (i == (int)line.length() || isSpaceChar(line[i])
                 || line[i] == '-') {
-                checkWord(token, dict, dictSize, freq, freqSize, stats);
+                html << checkWord(token, dict, dictSize,
+                                  freq, freqSize, stats);
+                if (i < (int)line.length() && line[i] != '\r')
+                    html << line[i];      // keep the space or hyphen
                 token = "";
             } else {
                 token += line[i];
             }
         }
+        html << "<br>\n";
     }
     if (stats.words == 0) {
         cout << "Document is empty" << endl;
@@ -289,6 +320,37 @@ void printReport(Stats stats, const WordFreq freq[], int freqSize) {
     cout << "\nWord frequency" << endl;
     for (int i = 0; i < freqSize; i++)
         cout << "  " << freq[i].word << " : " << freq[i].count << endl;
+}
+
+// Start the HTML report: page head and the document heading
+void writeHtmlStart(ofstream &html, string textName) {
+    html << "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"UTF-8\">\n"
+         << "<title>Spell-check report</title>\n<style>\n"
+         << "body { font-family: Arial, sans-serif; max-width: 700px;"
+         << " margin: 30px auto; padding: 0 16px; }\n"
+         << ".doc { border: 1px solid #ccc; padding: 12px; line-height: 1.8; }\n"
+         << ".wrong { text-decoration: underline wavy red; cursor: help; }\n"
+         << "td, th { border: 1px solid #ccc; padding: 4px 10px; }\n"
+         << "table { border-collapse: collapse; }\n"
+         << "</style>\n</head>\n<body>\n"
+         << "<h2>Spell-check report: " << htmlEscape(textName) << "</h2>\n"
+         << "<p>Unknown words are underlined. Hover over one to see"
+         << " suggestions.</p>\n<div class=\"doc\">\n";
+}
+
+// Finish the HTML report: statistics and the frequency table
+void writeHtmlEnd(ofstream &html, Stats stats,
+                  const WordFreq freq[], int freqSize) {
+    html << "</div>\n<h3>Statistics</h3>\n<p>Words: " << stats.words
+         << " | Sentences: " << stats.sentences
+         << " | Unknown: " << stats.unknown
+         << " | Caps skipped: " << stats.capsSkipped << "</p>\n"
+         << "<h3>Word frequency</h3>\n<table>\n"
+         << "<tr><th>Word</th><th>Count</th></tr>\n";
+    for (int i = 0; i < freqSize; i++)
+        html << "<tr><td>" << htmlEscape(freq[i].word) << "</td><td>"
+             << freq[i].count << "</td></tr>\n";
+    html << "</table>\n</body>\n</html>\n";
 }
 
 // static: these arrays are too big for the normal stack
@@ -314,8 +376,17 @@ int main(int argc, char *argv[]) {
     if (!loadDictionary(dictName, dict, dictSize))
         return 1;
 
-    if (!processText(textName, dict, dictSize, freq, freqSize, stats))
+    ofstream html("report.html");
+    if (!html) {
+        cout << "Error: cannot create report.html" << endl;
+        return 1;
+    }
+    writeHtmlStart(html, textName);
+    if (!processText(textName, dict, dictSize, freq, freqSize, stats, html))
         return 1;
     printReport(stats, freq, freqSize);
+    writeHtmlEnd(html, stats, freq, freqSize);
+    html.close();
+    cout << "\nReport saved to report.html" << endl;
     return 0;
 }
