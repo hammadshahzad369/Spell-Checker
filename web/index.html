@@ -11,11 +11,16 @@
   .note { color: #52606d; margin-top: 0; }
   fieldset { border: 1px solid #ccc; border-radius: 6px; padding: 12px 16px; }
   label { display: block; margin: 8px 0; }
+  fieldset { margin-bottom: 14px; }
+  legend { font-weight: bold; padding: 0 6px; }
   label span { display: inline-block; width: 150px; font-weight: bold; }
+  label.inline { display: inline-block; margin-right: 16px; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px;
+             border: 1px solid #ccc; border-radius: 4px; resize: vertical; }
   button { background: #0f766e; color: white; border: 0; border-radius: 4px;
            padding: 8px 18px; font-size: 1rem; cursor: pointer; margin-top: 8px; }
   button:disabled { background: #9aa5b1; cursor: default; }
-  #status { margin-left: 10px; }
+  #status { color: #52606d; }
   pre { background: #f5f7fa; border: 1px solid #ccc; padding: 10px;
         max-height: 220px; overflow: auto; white-space: pre-wrap; }
   iframe { width: 100%; height: 600px; border: 1px solid #ccc; }
@@ -25,17 +30,31 @@
 <body>
 <h1>Mini Spell-Checker</h1>
 <p class="note">The checking is done by our C++ program (<code>src/main.cpp</code>),
-compiled to WebAssembly. This page only picks the files, passes them to the
-C++ code and shows what it prints and the <code>report.html</code> it writes.</p>
+compiled to WebAssembly. This page only collects the text or files, passes them
+to the C++ code and shows what it prints and the <code>report.html</code> it writes.</p>
 
 <fieldset>
-  <label><span>Dictionary file</span>
-    <input type="file" id="dictFile" accept=".txt,text/plain"></label>
+  <legend>Dictionary</legend>
+  <label><input type="radio" name="dictChoice" value="builtin" checked>
+    Built-in American English dictionary (<code>data/dictionary.txt</code>)</label>
+  <label><input type="radio" name="dictChoice" value="custom">
+    My own file: <input type="file" id="dictFile" accept=".txt,text/plain"></label>
+</fieldset>
+
+<fieldset>
+  <legend>Type or paste text</legend>
+  <textarea id="typedText" rows="7" placeholder="Start typing. The report and stats update as you write."></textarea>
+  <label class="inline"><input type="checkbox" id="liveCheck" checked> Check while I type</label>
+  <button id="typeBtn" disabled>Check typed text</button>
+</fieldset>
+
+<fieldset>
+  <legend>Or check a file</legend>
   <label><span>Document to check</span>
     <input type="file" id="docFile" accept=".txt,text/plain"></label>
   <button id="checkBtn" disabled>Check document</button>
-  <span id="status">Loading the C++ program...</span>
 </fieldset>
+<p id="status">Loading the C++ program...</p>
 
 <div id="results" class="hidden">
   <h2>Program output</h2>
@@ -48,7 +67,10 @@ C++ code and shows what it prints and the <code>report.html</code> it writes.</p
   var outputBox = document.getElementById("output");
   var statusText = document.getElementById("status");
   var checkBtn = document.getElementById("checkBtn");
+  var typeBtn = document.getElementById("typeBtn");
+  var typedText = document.getElementById("typedText");
   var reportHtml = "";
+  var liveTimer = null;
 
   // Settings read by the compiled C++ program (spellcheck.js).
   // Everything the C++ code prints with cout goes to print().
@@ -56,8 +78,9 @@ C++ code and shows what it prints and the <code>report.html</code> it writes.</p
     print: function (text) { outputBox.textContent += text + "\n"; },
     printErr: function (text) { outputBox.textContent += text + "\n"; },
     onRuntimeInitialized: function () {
-      statusText.textContent = "Ready. Pick both files.";
+      statusText.textContent = "Ready. Type some text or pick a document.";
       checkBtn.disabled = false;
+      typeBtn.disabled = false;
     }
   };
 
@@ -67,23 +90,21 @@ C++ code and shows what it prints and the <code>report.html</code> it writes.</p
     return clean === "" ? fallback : clean;
   }
 
-  checkBtn.addEventListener("click", async function () {
+  // The built-in dictionary is packed inside spellcheck.js as
+  // /dictionary.txt. A chosen file is copied next to it.
+  async function prepareDictionary() {
+    var custom = document.querySelector("input[name=dictChoice]:checked").value === "custom";
+    if (!custom) return "/dictionary.txt";
     var dictFile = document.getElementById("dictFile").files[0];
-    var docFile = document.getElementById("docFile").files[0];
-    if (!dictFile || !docFile) {
-      statusText.textContent = "Please pick a dictionary file and a document.";
-      return;
-    }
+    if (!dictFile) return null;
     var dictName = "dict_" + safeName(dictFile.name, "dictionary.txt");
-    var docName = safeName(docFile.name, "document.txt");
-    if (docName === dictName) docName = "doc_" + docName;
-
-    // Put the two files in the C++ program's (in-memory) folder
     Module.FS.writeFile(dictName, new Uint8Array(await dictFile.arrayBuffer()));
-    Module.FS.writeFile(docName, new Uint8Array(await docFile.arrayBuffer()));
-    try { Module.FS.unlink("report.html"); } catch (e) { /* first run */ }
+    return dictName;
+  }
 
-    // Same as running:  spellcheck <dictionary> <document>
+  // Same as running:  spellcheck <dictionary> <document>
+  function runChecker(dictName, docName) {
+    try { Module.FS.unlink("report.html"); } catch (e) { /* first run */ }
     outputBox.textContent = "";
     var code = Module.callMain([dictName, docName]);
 
@@ -98,7 +119,48 @@ C++ code and shows what it prints and the <code>report.html</code> it writes.</p
       frame.srcdoc = "<p style='font-family:Arial'>No report: see the program output above.</p>";
       document.getElementById("saveBtn").disabled = true;
     }
-    statusText.textContent = code === 0 ? "Done." : "The C++ program stopped with an error.";
+    return code;
+  }
+
+  async function checkTyped() {
+    var dictName = await prepareDictionary();
+    if (!dictName) {
+      statusText.textContent = "Please pick your dictionary file, or use the built-in one.";
+      return;
+    }
+    // The typed text becomes a file the C++ program reads
+    Module.FS.writeFile("typed-text.txt", typedText.value);
+    var code = runChecker(dictName, "typed-text.txt");
+    statusText.textContent = code === 0 ? "Checked the typed text."
+                                        : "The C++ program stopped with an error.";
+  }
+
+  typeBtn.addEventListener("click", checkTyped);
+
+  // Check again shortly after the user stops typing
+  typedText.addEventListener("input", function () {
+    if (typeBtn.disabled || !document.getElementById("liveCheck").checked) return;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(checkTyped, 400);
+  });
+
+  checkBtn.addEventListener("click", async function () {
+    var docFile = document.getElementById("docFile").files[0];
+    if (!docFile) {
+      statusText.textContent = "Please pick a document to check.";
+      return;
+    }
+    var dictName = await prepareDictionary();
+    if (!dictName) {
+      statusText.textContent = "Please pick your dictionary file, or use the built-in one.";
+      return;
+    }
+    var docName = safeName(docFile.name, "document.txt");
+    if (docName === dictName || docName === "typed-text.txt") docName = "doc_" + docName;
+    Module.FS.writeFile(docName, new Uint8Array(await docFile.arrayBuffer()));
+    var code = runChecker(dictName, docName);
+    statusText.textContent = code === 0 ? "Checked " + docFile.name + "."
+                                        : "The C++ program stopped with an error.";
   });
 
   document.getElementById("saveBtn").addEventListener("click", function () {
