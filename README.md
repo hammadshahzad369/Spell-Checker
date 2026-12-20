@@ -94,11 +94,12 @@ On Windows, run `spellcheck.exe` instead of `./spellcheck`. Each check writes `r
 ## Run in the browser
 
 1. Open `web/index.html` in Chrome, Edge or Firefox (double-click it; no server or install needed).
-2. **Type or paste text** in the box. The page checks it a moment after you stop typing (or click **Check typed text**) and shows what the C++ program prints, the statistics and the `report.html` it writes, with unknown words underlined (hover for suggestions).
-3. Or pick a **document to check** (for example `data/sample.txt`) and click **Check document**.
-4. The built-in American English dictionary is used by default; choose **My own file** to use another dictionary. **Download report.html** saves the report.
+2. **Type or paste text** in the box. It is checked as you type: wrong words get a **red underline**. Click on a red word (or point at it) to see up to 5 suggestions; click one to replace the word. The statistics (words, sentences, unknown words, caps skipped) and the list of unknown words appear right under the box.
+3. Or pick a **document to check** (for example `data/sample.txt`) and click **Check document**. Its statistics and unknown words appear right under the button.
+4. Further down, the page shows everything the C++ program printed and the `report.html` it wrote (with the word frequency table).
+5. The built-in American English dictionary is used by default; choose **My own file** to use another dictionary. **Download report.html** saves the report.
 
-**How it works.** `src/main.cpp` is compiled, unchanged, to WebAssembly with [Emscripten](https://emscripten.org). `data/dictionary.txt` is packed into `spellcheck.js` as `/dictionary.txt`. Typed text is saved as `typed-text.txt` (or a chosen file is copied) into the program's in-memory folder, and the page calls `main` exactly like `spellcheck <dictionary> <document>` on the command line. All loading, checking, suggestions and statistics run in the C++ code; the JavaScript in `index.html` only collects the text and shows the results. Nothing is uploaded: everything stays on your computer.
+**How it works.** `src/main.cpp` is compiled, unchanged, to WebAssembly with [Emscripten](https://emscripten.org). `data/dictionary.txt` is packed into `spellcheck.js` as `/dictionary.txt`. Typed text is saved as `typed-text.txt` (or a chosen file is copied) into the program's in-memory folder, and the page calls `main` exactly like `spellcheck <dictionary> <document>` on the command line. The red underlines in the typing box come from the `<span class="wrong">` marks the C++ program writes into `report.html`: the page shows that marked-up text exactly under the transparent typing box, and reads the suggestions and statistics from the program's output. All loading, checking, suggestions and statistics run in the C++ code; the JavaScript in `index.html` only collects the text and shows the results. Nothing is uploaded: everything stays on your computer.
 
 **Rebuilding after a change to `src/main.cpp` or `data/dictionary.txt`.** Install Emscripten, then run `./build-web.sh` and commit the new `web/spellcheck.js`. The flags are explained in the script.
 

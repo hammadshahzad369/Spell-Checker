@@ -9,14 +9,12 @@
          padding: 0 16px; color: #1f2933; }
   h1 { font-size: 1.5rem; margin-bottom: 4px; }
   .note { color: #52606d; margin-top: 0; }
-  fieldset { border: 1px solid #ccc; border-radius: 6px; padding: 12px 16px; }
-  label { display: block; margin: 8px 0; }
-  fieldset { margin-bottom: 14px; }
+  fieldset { border: 1px solid #ccc; border-radius: 6px; padding: 12px 16px;
+             margin-bottom: 14px; }
   legend { font-weight: bold; padding: 0 6px; }
+  label { display: block; margin: 8px 0; }
   label span { display: inline-block; width: 150px; font-weight: bold; }
   label.inline { display: inline-block; margin-right: 16px; }
-  textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px;
-             border: 1px solid #ccc; border-radius: 4px; resize: vertical; }
   button { background: #0f766e; color: white; border: 0; border-radius: 4px;
            padding: 8px 18px; font-size: 1rem; cursor: pointer; margin-top: 8px; }
   button:disabled { background: #9aa5b1; cursor: default; }
@@ -25,6 +23,55 @@
         max-height: 220px; overflow: auto; white-space: pre-wrap; }
   iframe { width: 100%; height: 600px; border: 1px solid #ccc; }
   .hidden { display: none; }
+
+  /* Typing box: a transparent textarea on top of a copy of the text
+     (the backdrop) in which the C++ program has marked unknown words */
+  .editor { position: relative; }
+  .editor textarea, .editor .backdrop {
+    box-sizing: border-box; width: 100%; margin: 0; padding: 10px;
+    border: 1px solid #ccc; border-radius: 4px;
+    font: 16px/1.6 Arial, sans-serif; letter-spacing: normal;
+    white-space: pre-wrap; overflow-wrap: break-word; word-wrap: break-word;
+  }
+  .editor .backdrop { position: absolute; top: 0; left: 0; height: 100%;
+                      overflow: hidden; color: transparent; border-color: transparent;
+                      pointer-events: none; }
+  .editor textarea { position: relative; display: block; min-height: 170px;
+                     background: transparent; resize: none; overflow: hidden;
+                     color: #1f2933; caret-color: #1f2933; }
+  .editor .wrong { text-decoration: underline wavy #dc2626;
+                   text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+                   text-decoration-skip-ink: none;
+                   background: rgba(220, 38, 38, 0.10); border-radius: 2px; }
+  .editor .wrong.active { background: rgba(220, 38, 38, 0.22); }
+  .editor .wrong.typing { text-decoration: none; background: none; }
+
+  /* Suggestion box under a red word */
+  #popup { position: absolute; z-index: 5; background: white; min-width: 170px;
+           border: 1px solid #cbd2d9; border-radius: 6px; padding: 6px;
+           box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15); }
+  #popup .title { font-size: 0.8rem; color: #52606d; padding: 2px 6px 4px; }
+  #popup .title b { color: #dc2626; }
+  #popup button { display: block; width: 100%; text-align: left; margin: 0;
+                  background: white; color: #0f766e; font-weight: bold;
+                  padding: 6px 8px; border-radius: 4px; }
+  #popup button:hover { background: #e6f4f1; }
+  #popup .none { padding: 4px 8px; color: #52606d; font-size: 0.9rem; }
+
+  /* Statistics card */
+  .stats { margin-top: 12px; border: 1px solid #d9e2ec; border-radius: 6px;
+           background: #f8fafc; padding: 12px; }
+  .stats .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .stats .tile { background: white; border: 1px solid #e4e7eb; border-radius: 6px;
+                 padding: 8px 10px; }
+  .stats .tile b { display: block; font-size: 1.5rem; color: #0f766e; }
+  .stats .tile.bad b { color: #dc2626; }
+  .stats .tile small { color: #52606d; }
+  .stats ul { margin: 10px 0 0; padding-left: 20px; }
+  .stats li { margin: 3px 0; }
+  .stats li .w { color: #dc2626; font-weight: bold; }
+  .stats .ok { margin: 10px 0 0; color: #0f766e; }
+  @media (max-width: 560px) { .stats .tiles { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
@@ -43,9 +90,15 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
 
 <fieldset>
   <legend>Type or paste text</legend>
-  <textarea id="typedText" rows="7" placeholder="Start typing. The report and stats update as you write."></textarea>
+  <div class="editor" id="editor">
+    <div class="backdrop" id="backdrop" aria-hidden="true"></div>
+    <textarea id="typedText" spellcheck="false"
+      placeholder="Start typing. Wrong words get a red underline; put the cursor on one to see suggestions."></textarea>
+    <div id="popup" class="hidden" role="listbox"></div>
+  </div>
   <label class="inline"><input type="checkbox" id="liveCheck" checked> Check while I type</label>
   <button id="typeBtn" disabled>Check typed text</button>
+  <div id="typeStats" class="stats hidden"></div>
 </fieldset>
 
 <fieldset>
@@ -53,6 +106,7 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
   <label><span>Document to check</span>
     <input type="file" id="docFile" accept=".txt,text/plain"></label>
   <button id="checkBtn" disabled>Check document</button>
+  <div id="docStats" class="stats hidden"></div>
 </fieldset>
 <p id="status">Loading the C++ program...</p>
 
@@ -69,8 +123,11 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
   var checkBtn = document.getElementById("checkBtn");
   var typeBtn = document.getElementById("typeBtn");
   var typedText = document.getElementById("typedText");
+  var backdrop = document.getElementById("backdrop");
+  var editor = document.getElementById("editor");
+  var popup = document.getElementById("popup");
   var reportHtml = "";
-  var liveTimer = null;
+  var customDict = null;        // name of the chosen dictionary in MEMFS
 
   // Settings read by the compiled C++ program (spellcheck.js).
   // Everything the C++ code prints with cout goes to print().
@@ -81,6 +138,7 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
       statusText.textContent = "Ready. Type some text or pick a document.";
       checkBtn.disabled = false;
       typeBtn.disabled = false;
+      if (typedText.value !== "") checkTyped();
     }
   };
 
@@ -90,17 +148,30 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
     return clean === "" ? fallback : clean;
   }
 
+  // ---------- Dictionary ----------
+
   // The built-in dictionary is packed inside spellcheck.js as
-  // /dictionary.txt. A chosen file is copied next to it.
-  async function prepareDictionary() {
+  // /dictionary.txt. A chosen file is copied next to it once.
+  document.getElementById("dictFile").addEventListener("change", async function () {
+    var file = this.files[0];
+    customDict = null;
+    if (!file) return;
+    document.querySelector("input[name=dictChoice][value=custom]").checked = true;
+    var name = "dict_" + safeName(file.name, "dictionary.txt");
+    Module.FS.writeFile(name, new Uint8Array(await file.arrayBuffer()));
+    customDict = name;
+    if (typedText.value !== "") checkTyped();
+  });
+  document.querySelectorAll("input[name=dictChoice]").forEach(function (r) {
+    r.addEventListener("change", function () { if (typedText.value !== "") checkTyped(); });
+  });
+
+  function dictionaryName() {
     var custom = document.querySelector("input[name=dictChoice]:checked").value === "custom";
-    if (!custom) return "/dictionary.txt";
-    var dictFile = document.getElementById("dictFile").files[0];
-    if (!dictFile) return null;
-    var dictName = "dict_" + safeName(dictFile.name, "dictionary.txt");
-    Module.FS.writeFile(dictName, new Uint8Array(await dictFile.arrayBuffer()));
-    return dictName;
+    return custom ? customDict : "/dictionary.txt";
   }
+
+  // ---------- Running the C++ program ----------
 
   // Same as running:  spellcheck <dictionary> <document>
   function runChecker(dictName, docName) {
@@ -122,27 +193,232 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
     return code;
   }
 
-  async function checkTyped() {
-    var dictName = await prepareDictionary();
+  function escapeHtml(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // Read the totals and the unknown words from what the C++ program printed
+  function readResults(output) {
+    var r = { words: 0, sentences: 0, unknown: 0, caps: 0, wrong: [] };
+    var m = output.match(/Words: (\d+)\s+Sentences: (\d+)/);
+    if (m) { r.words = +m[1]; r.sentences = +m[2]; }
+    m = output.match(/Unknown: (\d+)\s+Caps: (\d+)/);
+    if (m) { r.unknown = +m[1]; r.caps = +m[2]; }
+    output.split("\n").forEach(function (line) {
+      var i = line.indexOf(" -> ");
+      if (i > 0) r.wrong.push({ word: line.slice(0, i), sugg: line.slice(i + 4) });
+    });
+    return r;
+  }
+
+  // Fill a statistics card (the same totals as the report)
+  function showStats(box, r) {
+    var html = "<div class='tiles'>"
+      + "<div class='tile'><b>" + r.words + "</b><small>Words</small></div>"
+      + "<div class='tile'><b>" + r.sentences + "</b><small>Sentences</small></div>"
+      + "<div class='tile" + (r.unknown ? " bad" : "") + "'><b>" + r.unknown
+      + "</b><small>Unknown words</small></div>"
+      + "<div class='tile'><b>" + r.caps + "</b><small>Caps skipped</small></div></div>";
+    if (r.wrong.length > 0) {
+      html += "<ul>";
+      r.wrong.forEach(function (w) {
+        html += "<li><span class='w'>" + escapeHtml(w.word) + "</span> &rarr; "
+              + escapeHtml(w.sugg) + "</li>";
+      });
+      html += "</ul>";
+    } else if (r.words > 0) {
+      html += "<p class='ok'>No spelling mistakes found.</p>";
+    }
+    box.innerHTML = html;
+    box.classList.remove("hidden");
+  }
+
+  // ---------- Typing box ----------
+
+  // Check the typed text and copy the marked-up text the C++ program
+  // wrote into report.html under the textarea, so wrong words are
+  // underlined in place.
+  function checkTyped() {
+    if (typeBtn.disabled) return;
+    var dictName = dictionaryName();
     if (!dictName) {
       statusText.textContent = "Please pick your dictionary file, or use the built-in one.";
       return;
     }
-    // The typed text becomes a file the C++ program reads
     Module.FS.writeFile("typed-text.txt", typedText.value);
     var code = runChecker(dictName, "typed-text.txt");
     statusText.textContent = code === 0 ? "Checked the typed text."
                                         : "The C++ program stopped with an error.";
+    var start = reportHtml.indexOf("<div class=\"doc\">\n");
+    var end = reportHtml.indexOf("</div>\n<h3>Statistics");
+    if (code === 0 && start !== -1 && end !== -1) {
+      // processText writes each line followed by <br>
+      backdrop.innerHTML = reportHtml.slice(start + 18, end).replace(/<br>\n/g, "\n") + "\n";
+    } else {
+      backdrop.textContent = typedText.value + "\n";
+    }
+    if (typedText.value === "") document.getElementById("typeStats").classList.add("hidden");
+    else showStats(document.getElementById("typeStats"), readResults(outputBox.textContent));
+    updatePopup();
   }
 
+  // The red words in the backdrop with their place in the text
+  function wrongWords() {
+    var list = [];
+    var pos = 0;
+    backdrop.childNodes.forEach(function (node) {
+      var len = node.textContent.length;
+      if (node.nodeType === 1 && node.classList.contains("wrong"))
+        list.push({ span: node, start: pos, end: pos + len,
+                    word: node.textContent, sugg: node.title });
+      pos += len;
+    });
+    return list;
+  }
+
+  var hoverWord = null;   // red word under the mouse
+  var typing = false;     // true between a key press and the next click
+                          // or arrow key: no box for the word being typed
+
+  // The red word the text cursor is in (or touching)
+  function caretWord() {
+    if (document.activeElement !== typedText) return null;
+    if (typing || typedText.selectionStart !== typedText.selectionEnd) return null;
+    var at = typedText.selectionStart;
+    var list = wrongWords();
+    for (var i = 0; i < list.length; i++)
+      if (at >= list[i].start && at <= list[i].end) return list[i];
+    return null;
+  }
+
+  // Give the suggestion the same capital letter as the typed word
+  function matchCase(sugg, word) {
+    if (word.charAt(0) >= "A" && word.charAt(0) <= "Z")
+      return sugg.charAt(0).toUpperCase() + sugg.slice(1);
+    return sugg;
+  }
+
+  // Swap the red word for the chosen suggestion, then check again
+  function replaceWord(w, sugg) {
+    var text = typedText.value;
+    typedText.value = text.slice(0, w.start) + sugg + text.slice(w.end);
+    var caret = w.start + sugg.length;
+    typedText.focus();
+    typedText.setSelectionRange(caret, caret);
+    hoverWord = null;
+    typing = false;
+    autoGrow();
+    checkTyped();
+  }
+
+  // Show suggestions for the word under the mouse, else the word
+  // the text cursor is in; hide them otherwise
+  function updatePopup() {
+    var w = hoverWord || caretWord();
+    backdrop.querySelectorAll(".wrong.active, .wrong.typing").forEach(function (s) {
+      s.classList.remove("active");
+      s.classList.remove("typing");
+    });
+    // the word still being typed is not underlined yet
+    if (typing && document.activeElement === typedText) {
+      var at = typedText.selectionStart;
+      wrongWords().forEach(function (x) {
+        if (x.end === at) x.span.classList.add("typing");
+      });
+    }
+    if (!w) { popup.classList.add("hidden"); return; }
+    // the backdrop may have been rebuilt: find the same word again
+    var list = wrongWords();
+    var same = null;
+    for (var i = 0; i < list.length; i++)
+      if (list[i].start === w.start && list[i].word === w.word) same = list[i];
+    if (!same) { popup.classList.add("hidden"); return; }
+    w = same;
+    w.span.classList.add("active");
+
+    popup.innerHTML = "";
+    var title = document.createElement("div");
+    title.className = "title";
+    title.innerHTML = "<b>" + escapeHtml(w.word) + "</b> is not in the dictionary";
+    popup.appendChild(title);
+    var suggestions = w.sugg === "no suggestion found" ? [] : w.sugg.split(", ");
+    if (suggestions.length === 0) {
+      var none = document.createElement("div");
+      none.className = "none";
+      none.textContent = "No suggestion found";
+      popup.appendChild(none);
+    }
+    suggestions.forEach(function (s) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = matchCase(s, w.word);
+      // mousedown, so the textarea keeps the cursor
+      b.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+        replaceWord(w, b.textContent);
+      });
+      popup.appendChild(b);
+    });
+
+    // place the box just under the word
+    var rects = w.span.getClientRects();
+    var r = rects[rects.length - 1] || w.span.getBoundingClientRect();
+    var e = editor.getBoundingClientRect();
+    popup.classList.remove("hidden");
+    var left = Math.min(r.left - e.left, e.width - popup.offsetWidth);
+    popup.style.left = Math.max(0, left) + "px";
+    popup.style.top = (r.bottom - e.top + 4) + "px";
+  }
+
+  // Grow the box with the text, so the backdrop never has to scroll
+  function autoGrow() {
+    typedText.style.height = "auto";
+    typedText.style.height = typedText.scrollHeight + 2 + "px";
+  }
+
+  typedText.addEventListener("input", function () {
+    autoGrow();
+    hoverWord = null;
+    typing = true;
+    if (document.getElementById("liveCheck").checked) checkTyped();
+    else { backdrop.textContent = typedText.value + "\n"; updatePopup(); }
+  });
+  typedText.addEventListener("click", function () { typing = false; updatePopup(); });
+  typedText.addEventListener("keyup", function (e) {
+    if (/^(Arrow|Home|End|Page)/.test(e.key)) typing = false;
+    updatePopup();
+  });
+  typedText.addEventListener("focus", updatePopup);
+  typedText.addEventListener("blur", function () { setTimeout(updatePopup, 0); });
+  typedText.addEventListener("mousemove", function (e) {
+    var found = null;
+    wrongWords().forEach(function (w) {
+      var rects = w.span.getClientRects();
+      for (var i = 0; i < rects.length; i++) {
+        var r = rects[i];
+        if (e.clientX >= r.left && e.clientX <= r.right
+            && e.clientY >= r.top && e.clientY <= r.bottom + 4) found = w;
+      }
+    });
+    if ((found && found.start) !== (hoverWord && hoverWord.start)) {
+      hoverWord = found;
+      updatePopup();
+    }
+  });
+  typedText.addEventListener("mouseleave", function (e) {
+    if (popup.contains(e.relatedTarget)) return;    // moving into the box
+    hoverWord = null;
+    updatePopup();
+  });
+  popup.addEventListener("mouseleave", function (e) {
+    if (e.relatedTarget === typedText) return;
+    hoverWord = null;
+    updatePopup();
+  });
+  window.addEventListener("resize", updatePopup);
   typeBtn.addEventListener("click", checkTyped);
 
-  // Check again shortly after the user stops typing
-  typedText.addEventListener("input", function () {
-    if (typeBtn.disabled || !document.getElementById("liveCheck").checked) return;
-    clearTimeout(liveTimer);
-    liveTimer = setTimeout(checkTyped, 400);
-  });
+  // ---------- Document file ----------
 
   checkBtn.addEventListener("click", async function () {
     var docFile = document.getElementById("docFile").files[0];
@@ -150,7 +426,7 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
       statusText.textContent = "Please pick a document to check.";
       return;
     }
-    var dictName = await prepareDictionary();
+    var dictName = dictionaryName();
     if (!dictName) {
       statusText.textContent = "Please pick your dictionary file, or use the built-in one.";
       return;
@@ -161,6 +437,14 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
     var code = runChecker(dictName, docName);
     statusText.textContent = code === 0 ? "Checked " + docFile.name + "."
                                         : "The C++ program stopped with an error.";
+    // Statistics right under the button, in view
+    var box = document.getElementById("docStats");
+    if (code === 0) {
+      showStats(box, readResults(outputBox.textContent));
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } else {
+      box.classList.add("hidden");
+    }
   });
 
   document.getElementById("saveBtn").addEventListener("click", function () {
