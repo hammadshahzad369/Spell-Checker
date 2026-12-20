@@ -127,53 +127,88 @@ bool loadDictionary(string fileName, string dict[], int &size) {
     return true;
 }
 
-// Helper: keep the candidate if it is a real word and new
-void tryCandidate(string cand, const string dict[], int size,
-                  string sugg[], int &count) {
-    if (count >= MAX_SUGG) return;
+// One possible correction and how likely it is
+struct Candidate {
+    string word;
+    int score;
+};
+
+const int MAX_CAND = 40;   // corrections we collect before ranking
+
+// Helper: keep the candidate if it is a real word and new.
+// Score: 3 for the most common typing slips (two letters swapped,
+// a double letter typed once or a letter typed twice), 1 for any
+// other single change, +1 if the first letter is unchanged.
+void tryCandidate(string cand, int score, string word,
+                  const string dict[], int size,
+                  Candidate list[], int &count) {
+    if (count >= MAX_CAND) return;
     if (binarySearch(dict, size, cand) == -1) return;
     for (int i = 0; i < count; i++)
-        if (sugg[i] == cand) return;    // already in the list
-    sugg[count] = cand;
+        if (list[i].word == cand) return;   // already in the list
+    if (cand[0] == word[0]) score++;
+    list[count].word = cand;
+    list[count].score = score;
     count++;
 }
 
-// Try all changes that are one edit away
+// Try all changes that are one edit away, then keep the best 5
 int findSuggestions(string word, const string dict[], int size, string sugg[]) {
+    Candidate list[MAX_CAND];
     int count = 0;
     int len = word.length();
 
-    // 1. Delete one letter
-    for (int i = 0; i < len; i++)
-        tryCandidate(word.substr(0, i) + word.substr(i + 1),
-                     dict, size, sugg, count);
-
-    // 2. Swap two neighbours
+    // 1. Swap two neighbours: "teh" -> "the"
     for (int i = 0; i + 1 < len; i++) {
         string cand = word;
         char temp = cand[i];
         cand[i] = cand[i + 1];
         cand[i + 1] = temp;
-        tryCandidate(cand, dict, size, sugg, count);
+        tryCandidate(cand, 3, word, dict, size, list, count);
     }
 
-    // 3. Replace one letter
+    // 2. Delete one letter: "programms" -> "programs"
+    for (int i = 0; i < len; i++) {
+        bool doubled = i > 0 && word[i] == word[i - 1];
+        tryCandidate(word.substr(0, i) + word.substr(i + 1),
+                     doubled ? 3 : 1, word, dict, size, list, count);
+    }
+
+    // 3. Insert one letter: "leter" -> "letter"
+    for (int i = 0; i <= len; i++)
+        for (char c = 'a'; c <= 'z'; c++) {
+            bool doubled = (i > 0 && word[i - 1] == c)
+                           || (i < len && word[i] == c);
+            tryCandidate(word.substr(0, i) + c + word.substr(i),
+                         doubled ? 3 : 1, word, dict, size, list, count);
+        }
+
+    // 4. Replace one letter: "studant" -> "student"
     for (int i = 0; i < len; i++) {
         for (char c = 'a'; c <= 'z'; c++) {
             if (c == word[i]) continue;
             string cand = word;
             cand[i] = c;
-            tryCandidate(cand, dict, size, sugg, count);
+            tryCandidate(cand, 1, word, dict, size, list, count);
         }
     }
 
-    // 4. Insert one letter
-    for (int i = 0; i <= len; i++)
-        for (char c = 'a'; c <= 'z'; c++)
-            tryCandidate(word.substr(0, i) + c + word.substr(i),
-                         dict, size, sugg, count);
+    // Insertion sort, highest score first. Equal scores keep the
+    // order they were found in, so the ranking is predictable.
+    for (int i = 1; i < count; i++) {
+        Candidate key = list[i];
+        int j = i - 1;
+        while (j >= 0 && list[j].score < key.score) {
+            list[j + 1] = list[j];
+            j--;
+        }
+        list[j + 1] = key;
+    }
 
-    return count;
+    int keep = count < MAX_SUGG ? count : MAX_SUGG;
+    for (int i = 0; i < keep; i++)
+        sugg[i] = list[i].word;
+    return keep;
 }
 
 // New word: add with count 1. Seen before: count + 1
