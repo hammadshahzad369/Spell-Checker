@@ -5,10 +5,9 @@
 #include <string>
 using namespace std;
 
-const int MAX_WORDS = 50000;   // dictionary size limit
+const int MAX_WORDS = 60000;   // dictionary size limit
 const int MAX_FREQ  = 5000;    // different words we can count
 const int MAX_SUGG  = 5;       // suggestions per word
-const int MAX_NAMES = 500;     // names we remember in one document
 
 struct WordFreq {
     string word;
@@ -20,7 +19,6 @@ struct Stats {
     int sentences;
     int unknown;        // wrong words: underlined, with suggestions
     int capsSkipped;
-    int namesSkipped;   // capitalised words inside a sentence
     int noMatch;        // not in the dictionary, no close word either
 };
 
@@ -272,34 +270,11 @@ string htmlEscape(string text) {
     return out;
 }
 
-// True if the token ends a sentence: its last mark (before any
-// closing quote or bracket) is . ! or ?
-// Titles like "Mr." do not end one, so "Mr. Khan" keeps Khan inside it.
-bool endsSentence(string token) {
-    string lower = toLower(cleanWord(token));
-    if (lower == "mr" || lower == "mrs" || lower == "ms" || lower == "dr"
-        || lower == "prof" || lower == "st")
-        return false;
-    int i = (int)token.length() - 1;
-    while (i >= 0 && (token[i] == '"' || token[i] == ')' || token[i] == '\''))
-        i--;
-    return i >= 0 && (token[i] == '.' || token[i] == '!' || token[i] == '?');
-}
-
-// Linear search in the list of names found so far
-bool isKnownName(const string names[], int nameCount, string lower) {
-    for (int i = 0; i < nameCount; i++)
-        if (names[i] == lower) return true;
-    return false;
-}
-
 // Clean one word, then check it.
 // Returns the token as HTML: a wrong word is underlined and its
 // suggestions are shown when the mouse is over it.
-// atStart is true for the first word of a sentence.
-string checkWord(string token, bool atStart, const string dict[], int dictSize,
-                 WordFreq freq[], int &freqSize, Stats &stats,
-                 string names[], int &nameCount) {
+string checkWord(string token, const string dict[], int dictSize,
+                 WordFreq freq[], int &freqSize, Stats &stats) {
     string word = cleanWord(token);
     if (word == "") return htmlEscape(token);
 
@@ -316,26 +291,12 @@ string checkWord(string token, bool atStart, const string dict[], int dictSize,
     if (binarySearch(dict, dictSize, lower) != -1)  // correct
         return htmlEscape(token);
 
-    // A capital letter inside a sentence ("my name is Ahmed") means a
-    // name. Names are not in the dictionary, so we do not flag them.
-    // A name seen once is also skipped at the start of a sentence.
-    bool name = isUpperLetter(word[0])
-                && (!atStart || isKnownName(names, nameCount, lower));
-    if (name) {
-        if (!isKnownName(names, nameCount, lower) && nameCount < MAX_NAMES) {
-            names[nameCount] = lower;
-            nameCount++;
-        }
-        stats.namesSkipped++;
-        cout << word << " skipped (name)" << endl;
-        return htmlEscape(token);
-    }
-
     string sugg[MAX_SUGG];
     int count = findSuggestions(lower, dict, dictSize, sugg);
 
     // No close word: it may be a name or a rare word, so we report it
-    // but do not underline it as a mistake
+    // but do not underline it as a mistake. (Common names and places
+    // are in the dictionary, so "my name is Ahmed" passes.)
     if (count == 0) {
         stats.noMatch++;
         cout << word << " not in dictionary (no close match)" << endl;
@@ -371,9 +332,6 @@ bool processText(string fileName, const string dict[], int dictSize,
         return false;
     }
     string line;
-    bool atStart = true;    // the next word starts a sentence
-    string names[MAX_NAMES];
-    int nameCount = 0;
     while (getline(file, line)) {
         stats.sentences += countSentences(line);
         string token = "";
@@ -381,12 +339,8 @@ bool processText(string fileName, const string dict[], int dictSize,
             // a space, a hyphen or the end of the line ends a word
             if (i == (int)line.length() || isSpaceChar(line[i])
                 || line[i] == '-') {
-                html << checkWord(token, atStart, dict, dictSize,
-                                  freq, freqSize, stats, names, nameCount);
-                if (cleanWord(token) != "")
-                    atStart = endsSentence(token);
-                else if (endsSentence(token))
-                    atStart = true;
+                html << checkWord(token, dict, dictSize,
+                                  freq, freqSize, stats);
                 if (i < (int)line.length() && line[i] != '\r')
                     html << line[i];      // keep the space or hyphen
                 token = "";
@@ -408,8 +362,7 @@ void printReport(Stats stats, const WordFreq freq[], int freqSize) {
          << "  Sentences: " << stats.sentences << endl;
     cout << "Unknown: " << stats.unknown
          << "  Caps: " << stats.capsSkipped << endl;
-    cout << "Names: " << stats.namesSkipped
-         << "  No match: " << stats.noMatch << endl;
+    cout << "No match: " << stats.noMatch << endl;
     cout << "\nWord frequency" << endl;
     for (int i = 0; i < freqSize; i++)
         cout << "  " << freq[i].word << " : " << freq[i].count << endl;
@@ -438,7 +391,6 @@ void writeHtmlEnd(ofstream &html, Stats stats,
          << " | Sentences: " << stats.sentences
          << " | Unknown: " << stats.unknown
          << " | Caps skipped: " << stats.capsSkipped
-         << " | Names skipped: " << stats.namesSkipped
          << " | No close match: " << stats.noMatch << "</p>\n"
          << "<h3>Word frequency</h3>\n<table>\n"
          << "<tr><th>Word</th><th>Count</th></tr>\n";
@@ -455,7 +407,7 @@ static WordFreq freq[MAX_FREQ];
 // Check one document: print results and save report.html
 bool checkDocument(string textName, int dictSize) {
     int freqSize = 0;
-    Stats stats = {0, 0, 0, 0, 0, 0};
+    Stats stats = {0, 0, 0, 0, 0};
 
     ofstream html("report.html");
     if (!html) {
