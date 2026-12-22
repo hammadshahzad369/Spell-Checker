@@ -61,7 +61,7 @@
   /* Statistics card */
   .stats { margin-top: 12px; border: 1px solid #d9e2ec; border-radius: 6px;
            background: #f8fafc; padding: 12px; }
-  .stats .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stats .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
   .stats .extra { margin: 8px 0 0; color: #52606d; font-size: 0.95rem; }
   .stats .tile { background: white; border: 1px solid #e4e7eb; border-radius: 6px;
                  padding: 8px 10px; }
@@ -72,7 +72,7 @@
   .stats li { margin: 3px 0; }
   .stats li .w { color: #dc2626; font-weight: bold; }
   .stats .ok { margin: 10px 0 0; color: #0f766e; }
-  @media (max-width: 560px) { .stats .tiles { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 640px) { .stats .tiles { grid-template-columns: repeat(3, 1fr); } }
 </style>
 </head>
 <body>
@@ -200,18 +200,17 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
 
   // Read the totals and the unknown words from what the C++ program printed
   function readResults(output) {
-    var r = { words: 0, sentences: 0, unknown: 0, caps: 0, names: 0, noMatch: 0,
-              wrong: [], nameList: [], noMatchList: [] };
+    var r = { words: 0, sentences: 0, unknown: 0, caps: 0, noMatch: 0,
+              wrong: [], noMatchList: [] };
     var m = output.match(/Words: (\d+)\s+Sentences: (\d+)/);
     if (m) { r.words = +m[1]; r.sentences = +m[2]; }
     m = output.match(/Unknown: (\d+)\s+Caps: (\d+)/);
     if (m) { r.unknown = +m[1]; r.caps = +m[2]; }
-    m = output.match(/Names: (\d+)\s+No match: (\d+)/);
-    if (m) { r.names = +m[1]; r.noMatch = +m[2]; }
+    m = output.match(/No match: (\d+)/);
+    if (m) r.noMatch = +m[1];
     output.split("\n").forEach(function (line) {
       var i = line.indexOf(" -> ");
       if (i > 0) r.wrong.push({ word: line.slice(0, i), sugg: line.slice(i + 4) });
-      if (/ skipped \(name\)$/.test(line)) addOnce(r.nameList, line.replace(/ skipped \(name\)$/, ""));
       if (/ not in dictionary \(no close match\)$/.test(line))
         addOnce(r.noMatchList, line.replace(/ not in dictionary \(no close match\)$/, ""));
     });
@@ -228,7 +227,6 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
       + "<div class='tile" + (r.unknown ? " bad" : "") + "'><b>" + r.unknown
       + "</b><small>Wrong words</small></div>"
       + "<div class='tile'><b>" + r.caps + "</b><small>Caps skipped</small></div>"
-      + "<div class='tile'><b>" + r.names + "</b><small>Names skipped</small></div>"
       + "<div class='tile'><b>" + r.noMatch + "</b><small>No close match</small></div></div>";
     if (r.wrong.length > 0) {
       html += "<ul>";
@@ -240,8 +238,6 @@ to the C++ code and shows what it prints and the <code>report.html</code> it wri
     } else if (r.words > 0) {
       html += "<p class='ok'>No spelling mistakes found.</p>";
     }
-    if (r.nameList.length > 0)
-      html += "<p class='extra'>Names (not checked): " + escapeHtml(r.nameList.join(", ")) + "</p>";
     if (r.noMatchList.length > 0)
       html += "<p class='extra'>Not in the dictionary, no close word (not underlined): "
             + escapeHtml(r.noMatchList.join(", ")) + "</p>";
